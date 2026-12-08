@@ -9,6 +9,7 @@ import type { Login } from "../config";
 import { ToolError } from "../errors";
 import { log, registerSecret } from "../log";
 import { sanitizeErrorText } from "../redaction/secrets";
+import { sleep } from "../sleep";
 import { totp } from "./totp";
 
 export type SessionOptions = {
@@ -78,9 +79,10 @@ export class UntisSession {
   loginResult: unknown;
 
   constructor(private opts: SessionOptions) {
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+    // bound: Cloudflare Workers throw "Illegal invocation" for an unbound fetch stored on an object
+    this.fetchImpl = opts.fetchImpl ?? (fetch.bind(globalThis) as typeof fetch);
     this.limiter = opts.limiter ?? new Limiter(2, 200);
-    this.sleep = opts.sleep ?? ((ms) => Bun.sleep(ms));
+    this.sleep = opts.sleep ?? sleep;
     this.now = opts.now ?? Date.now;
     this.host = new URL(opts.baseUrl).host;
     registerSecret(opts.login.kind === "secret" ? opts.login.secret : opts.login.password);

@@ -1,0 +1,19 @@
+{
+  // Cloudflare Workers deployment (see README → "Cloudflare Workers").
+  // No account id, hosts, schools or user names in here: set the account via CLOUDFLARE_ACCOUNT_ID
+  // and all instance data as secrets (`wrangler secret put …`).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "untis-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  // Invocation logs would contain the request URL – and with it the key of /mcp/<key>. Only our own
+  // (scrubbed) log lines are kept.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "vars": {
+    "TIMEZONE": "Europe/Berlin",
+    "REDACTION_LANGUAGE": "de",
+    "LOG_LEVEL": "info"
+  }
+}

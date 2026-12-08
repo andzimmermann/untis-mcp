@@ -36,12 +36,16 @@
     "format": "biome check --write .",
     "call": "bun run scripts/call.ts",
     "smoke": "bun run scripts/smoke.ts",
-    "probe": "bun run scripts/dev/probe.ts"
+    "probe": "bun run scripts/dev/probe.ts",
+    "worker:dev": "wrangler dev",
+    "worker:build": "wrangler deploy --dry-run --outdir dist-worker",
+    "worker:deploy": "wrangler deploy"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
     "@types/bun": "latest",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.1"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

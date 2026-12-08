@@ -1,3 +1,5 @@
+import { sleep as defaultSleep } from "../sleep";
+
 /** Limits concurrent requests and enforces a minimum interval between them (spec 7). */
 export class Limiter {
   private active = 0;
@@ -7,7 +9,7 @@ export class Limiter {
   constructor(
     private maxConcurrency: number,
     private minIntervalMs: number,
-    private sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms),
+    private sleep: (ms: number) => Promise<void> = defaultSleep,
   ) {}
 
   async run<T>(fn: () => Promise<T>): Promise<T> {
