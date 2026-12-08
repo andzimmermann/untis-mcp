@@ -8,8 +8,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  // Invocation logs would contain the request URL – and with it the key of /mcp/<key>. Only our own
-  // (scrubbed) log lines are kept.
+  // Only our own (scrubbed) log lines are kept; no per-request invocation logs.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "vars": {
     "TIMEZONE": "Europe/Berlin",

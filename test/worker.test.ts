@@ -31,14 +31,14 @@ afterEach(() => resetWorkerState());
 
 describe("Cloudflare Worker entry", () => {
   test("missing configuration → 503 without details", async () => {
-    const res = await worker.fetch(post(`/mcp/${KEY}`), { MCP_API_KEY: KEY });
+    const res = await worker.fetch(post("/mcp", { Authorization: `Bearer ${KEY}` }), { MCP_API_KEY: KEY });
     expect(res.status).toBe(503);
     expect(JSON.stringify(await res.json())).not.toContain("UNTIS");
   });
 
   test("REDACTION_SECRET is required (nothing persisted)", async () => {
     const { REDACTION_SECRET: _, ...env } = ENV;
-    expect((await worker.fetch(post(`/mcp/${KEY}`), env)).status).toBe(503);
+    expect((await worker.fetch(post("/mcp", { Authorization: `Bearer ${KEY}` }), env)).status).toBe(503);
   });
 
   test("/healthz without auth", async () => {
@@ -46,36 +46,43 @@ describe("Cloudflare Worker entry", () => {
     expect(res.status).toBe(200);
   });
 
-  test("key in the path: wrong / missing → 401, nested path → 404", async () => {
-    expect((await worker.fetch(post(`/mcp/${"x".repeat(40)}`), ENV)).status).toBe(401);
-    expect((await worker.fetch(post("/mcp/"), ENV)).status).toBe(401);
-    expect((await worker.fetch(post("/mcp"), ENV)).status).toBe(401);
-    expect((await worker.fetch(post(`/mcp/${KEY}/x`), ENV)).status).toBe(404);
+  test("bearer header: missing / wrong → 401 with WWW-Authenticate", async () => {
+    const missing = await worker.fetch(post("/mcp"), ENV);
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get("www-authenticate")).toContain("Bearer");
+    expect((await worker.fetch(post("/mcp", { Authorization: `Bearer ${"x".repeat(40)}` }), ENV)).status).toBe(401);
   });
 
-  test("key in the path or as Bearer header → tools/list", async () => {
-    for (const req of [post(`/mcp/${KEY}`), post("/mcp", { Authorization: `Bearer ${KEY}` })]) {
-      const res = await worker.fetch(req, ENV);
-      expect(res.status).toBe(200);
-      const body = (await res.json()) as { result: { tools: unknown[] } };
-      expect(body.result.tools).toHaveLength(12);
-    }
+  test("key in the URL is never accepted", async () => {
+    expect((await worker.fetch(post(`/mcp/${KEY}`), ENV)).status).toBe(404);
+    expect((await worker.fetch(post(`/mcp?key=${KEY}`), ENV)).status).toBe(401);
+  });
+
+  test("anonymous GET /mcp → 401 (not 405)", async () => {
+    expect((await worker.fetch(new Request(`${BASE}/mcp`), ENV)).status).toBe(401);
+  });
+
+  test("bearer header → tools/list", async () => {
+    const res = await worker.fetch(post("/mcp", { Authorization: `Bearer ${KEY}` }), ENV);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { tools: unknown[] } };
+    expect(body.result.tools).toHaveLength(12);
   });
 });
 
-describe("HTTP handler with key in the path", () => {
-  test("MCP client calls a tool via /mcp/<key>", async () => {
-    const handle = createHttpHandler(await readyContext(), { apiKey: KEY, createServer, allowKeyInPath: true });
+describe("runtime-neutral HTTP handler", () => {
+  test("MCP client calls a tool through the handler", async () => {
+    const handle = createHttpHandler(await readyContext(), { apiKey: KEY, createServer });
     const fetchViaHandler = (input: RequestInfo | URL, init?: RequestInit) => handle(new Request(input, init));
     const c = new Client({ name: "worker-test", version: "0" });
-    await c.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp/${KEY}`), { fetch: fetchViaHandler }));
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+        fetch: fetchViaHandler,
+        requestInit: { headers: { Authorization: `Bearer ${KEY}` } },
+      }),
+    );
     const res = await c.callTool({ name: "untis_list_homework", arguments: {} });
     expect(res.isError).toBeFalsy();
     await c.close();
-  });
-
-  test("path key is off by default", async () => {
-    const handle = createHttpHandler(await readyContext(), { apiKey: KEY, createServer });
-    expect((await handle(post(`/mcp/${KEY}`))).status).toBe(404);
   });
 });

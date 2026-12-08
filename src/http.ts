@@ -2,7 +2,6 @@
  * Streamable HTTP transport (spec 8.1): runtime-neutral handler (Bun.serve, Cloudflare Workers) + the SDK's web-standard transport.
  *
  * - POST /mcp  – MCP (stateless, JSON responses); Authorization: Bearer <MCP_API_KEY> required
- * - POST /mcp/<MCP_API_KEY> – same, key in the path (only with allowKeyInPath, e.g. on Cloudflare Workers)
  * - GET  /healthz – no auth, no details
  * A fresh McpServer per request on top of the shared AppContext (login, caches and person registry persist).
  */
@@ -23,23 +22,12 @@ export type HttpOptions = {
 
 const MAX_BODY_BYTES = 1_048_576;
 
-function keyEquals(given: string | undefined, apiKey: string): boolean {
-  if (!given) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(apiKey);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 function keyMatches(header: string | null, apiKey: string): boolean {
-  return keyEquals(header?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim(), apiKey);
-}
-
-function decodeSegment(s: string): string | undefined {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return undefined;
-  }
+  const m = header?.match(/^Bearer\s+(.+)$/i);
+  if (!m) return false;
+  const given = Buffer.from(m[1]!.trim());
+  const expected = Buffer.from(apiKey);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -48,13 +36,7 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const rpcError = (status: number, message: string, headers: Record<string, string> = {}) =>
   json(status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
 
-export type HttpHandlerOptions = Omit<HttpOptions, "host" | "port"> & {
-  /**
-   * Also accept the key as last path segment (`/mcp/<key>`), for MCP clients that cannot send
-   * an Authorization header (e.g. custom connectors in claude.ai). Off by default.
-   */
-  allowKeyInPath?: boolean;
-};
+export type HttpHandlerOptions = Omit<HttpOptions, "host" | "port">;
 
 /**
  * Runtime-neutral request handler (Bun.serve, Cloudflare Workers): Request → Response.
@@ -72,21 +54,14 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
       return req.method === "GET" || req.method === "HEAD" ? json(200, { status: "ok" }) : new Response(null, { status: 405 });
     }
 
-    let authorized: boolean;
-    if (url.pathname === "/mcp") {
-      authorized = keyMatches(req.headers.get("authorization"), opts.apiKey);
-    } else if (opts.allowKeyInPath && url.pathname.startsWith("/mcp/") && url.pathname.indexOf("/", 5) === -1) {
-      authorized = keyEquals(decodeSegment(url.pathname.slice(5)), opts.apiKey);
-    } else {
-      return new Response("Not Found", { status: 404 });
-    }
+    if (url.pathname !== "/mcp") return new Response("Not Found", { status: 404 });
 
     const origin = req.headers.get("origin");
     if (origin && !allowed.has(origin)) {
       log.warn("http: origin rejected");
       return rpcError(403, "Origin not allowed");
     }
-    if (!authorized) {
+    if (!keyMatches(req.headers.get("authorization"), opts.apiKey)) {
       log.warn("http: invalid or missing API key");
       return rpcError(401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="untis-mcp"' });
     }

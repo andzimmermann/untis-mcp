@@ -7,8 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Cloudflare Workers entry point (`src/worker.ts`, `wrangler.jsonc`, `bun run worker:dev|worker:build|worker:deploy`): stateless Streamable HTTP, configuration from Worker secrets, nothing persisted (`REDACTION_SECRET` required), invocation logs off.
-- HTTP: optional API key as path segment (`POST /mcp/<key>`) for clients without custom headers; enabled only on Workers.
+- Cloudflare Workers entry point (`src/worker.ts`, `wrangler.jsonc`, `bun run worker:dev|worker:build|worker:deploy`): stateless Streamable HTTP with bearer API key, configuration from Worker secrets, nothing persisted (`REDACTION_SECRET` required), invocation logs off.
 
 ### Changed
 

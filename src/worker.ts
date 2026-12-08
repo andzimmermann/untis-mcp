@@ -1,8 +1,7 @@
 /**
  * Cloudflare Workers entry point (Streamable HTTP, stateless).
  *
- * - POST /mcp with `Authorization: Bearer <MCP_API_KEY>`, or POST /mcp/<MCP_API_KEY> for clients
- *   without custom headers (custom connectors in claude.ai).
+ * - POST /mcp with `Authorization: Bearer <MCP_API_KEY>` (header only – the key never goes into the URL).
  * - GET /healthz – no auth, no details.
  *
  * Configuration comes from Worker vars/secrets with the same names as the environment variables
@@ -46,7 +45,6 @@ function init(env: WorkerEnv) {
     apiKey: cfg.apiKey!, // enforced by loadConfig for http
     allowedOrigins: cfg.allowedOrigins,
     createServer,
-    allowKeyInPath: true,
   });
   state = { handle };
 }

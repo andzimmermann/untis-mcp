@@ -96,7 +96,7 @@ claude mcp add untis -- bun run /path/to/untis-mcp/src/server.ts
 `src/worker.ts` runs the same server as a Cloudflare Worker (stateless Streamable HTTP). Differences to Docker:
 
 - Nothing is written to disk: `REDACTION_SECRET` is **required** (stable pseudonyms), the teacher directory lives in memory (no `teachers.json` salutations), downloads are not cached, `DOWNLOAD_DIR` and `*_FILE` variables are ignored.
-- Besides `Authorization: Bearer <MCP_API_KEY>` the key is also accepted as path segment, `POST /mcp/<MCP_API_KEY>`, for clients that cannot send headers (e.g. custom connectors in claude.ai). Treat that URL like a password. Invocation logs are disabled in `wrangler.jsonc` so the URL does not end up in Workers Logs.
+- Authentication exactly as with Docker: `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp`. Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
 - Login, caches and pseudonym registry live per isolate and are rebuilt after a restart (one extra login).
 
 Instance data never goes into `wrangler.jsonc` – set everything as secrets (Node ≥ 22 for wrangler):
@@ -117,7 +117,7 @@ openssl rand -hex 32 | npx wrangler secret put REDACTION_SECRET
 bun run worker:deploy
 ```
 
-`wrangler secret put` on a Worker that does not exist yet creates it. Check with `GET /healthz` (`{"status":"ok"}`; `503 misconfigured` → see the Workers log). Connect claude.ai (Settings → Connectors → custom connector) with `https://untis-mcp.<subdomain>.workers.dev/mcp/<MCP_API_KEY>`, or Claude Code with the bearer header:
+`wrangler secret put` on a Worker that does not exist yet creates it. Check with `GET /healthz` (`{"status":"ok"}`; `503 misconfigured` → see the Workers log). Connect the MCP client with URL `https://untis-mcp.<subdomain>.workers.dev/mcp` and the bearer token, e.g. Claude Code:
 
 ```bash
 claude mcp add --transport http untis https://untis-mcp.<subdomain>.workers.dev/mcp --header "Authorization: Bearer <MCP_API_KEY>"
