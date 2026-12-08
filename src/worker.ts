@@ -2,6 +2,8 @@
  * Cloudflare Workers entry point (Streamable HTTP, stateless).
  *
  * - POST /mcp with `Authorization: Bearer <MCP_API_KEY>` (header only – the key never goes into the URL).
+ *   Discovery (initialize, tools/list) works without the key so the connector can be set up first;
+ *   every tool call requires it. Discovery never triggers a WebUntis login.
  * - GET /healthz – no auth, no details.
  *
  * Configuration comes from Worker vars/secrets with the same names as the environment variables
@@ -45,6 +47,7 @@ function init(env: WorkerEnv) {
     apiKey: cfg.apiKey!, // enforced by loadConfig for http
     allowedOrigins: cfg.allowedOrigins,
     createServer,
+    publicDiscovery: true,
   });
   state = { handle };
 }

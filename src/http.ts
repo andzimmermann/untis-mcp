@@ -36,7 +36,39 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const rpcError = (status: number, message: string, headers: Record<string, string> = {}) =>
   json(status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
 
-export type HttpHandlerOptions = Omit<HttpOptions, "host" | "port">;
+export type HttpHandlerOptions = Omit<HttpOptions, "host" | "port"> & {
+  /**
+   * Answer the discovery methods (initialize, tools/list, ping …) without API key, so that a client
+   * can be set up before the key is entered. Every tools/call still requires the key. Off by default.
+   */
+  publicDiscovery?: boolean;
+};
+
+/** JSON-RPC methods that only return server metadata – never account data and never a login. */
+const PUBLIC_METHODS = new Set([
+  "initialize",
+  "notifications/initialized",
+  "ping",
+  "tools/list",
+  "prompts/list",
+  "resources/list",
+  "resources/templates/list",
+]);
+
+/** true if the body is a JSON-RPC message (or batch) that consists only of discovery methods. */
+function isDiscoveryOnly(body: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  const messages = Array.isArray(parsed) ? parsed : [parsed];
+  return (
+    messages.length > 0 &&
+    messages.every((m) => typeof m === "object" && m !== null && PUBLIC_METHODS.has(String((m as { method?: unknown }).method)))
+  );
+}
 
 /**
  * Runtime-neutral request handler (Bun.serve, Cloudflare Workers): Request → Response.
@@ -46,7 +78,8 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
   const allowed = new Set(opts.allowedOrigins ?? []);
   const getCtx = typeof ctx === "function" ? ctx : () => ctx;
 
-  return async function handle(req: Request): Promise<Response> {
+  return async function handle(request: Request): Promise<Response> {
+    let req = request;
     const url = new URL(req.url);
     const t0 = Date.now();
 
@@ -61,14 +94,24 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
       log.warn("http: origin rejected");
       return rpcError(403, "Origin not allowed");
     }
-    if (!keyMatches(req.headers.get("authorization"), opts.apiKey)) {
+    const unauthorized = () => {
       log.warn("http: invalid or missing API key");
       return rpcError(401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="untis-mcp"' });
-    }
+    };
+    const authorized = keyMatches(req.headers.get("authorization"), opts.apiKey);
+    // Anonymous GET/DELETE → 401 (tells clients that a bearer key is expected)
+    if (!authorized && (req.method !== "POST" || !opts.publicDiscovery)) return unauthorized();
     // Stateless mode: no SSE stream (GET) and no sessions (DELETE)
     if (req.method !== "POST") return rpcError(405, "Method not allowed", { Allow: "POST" });
     const length = Number(req.headers.get("content-length") ?? 0);
     if (length > MAX_BODY_BYTES) return rpcError(413, "Request too large");
+
+    if (!authorized) {
+      // Public discovery: only metadata methods; anything else (tools/call …) needs the key
+      const body = await req.text();
+      if (body.length > MAX_BODY_BYTES || !isDiscoveryOnly(body)) return unauthorized();
+      req = new Request(req.url, { method: "POST", headers: req.headers, body });
+    }
 
     const mcp = opts.createServer(getCtx());
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

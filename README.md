@@ -96,7 +96,8 @@ claude mcp add untis -- bun run /path/to/untis-mcp/src/server.ts
 `src/worker.ts` runs the same server as a Cloudflare Worker (stateless Streamable HTTP). Differences to Docker:
 
 - Nothing is written to disk: `REDACTION_SECRET` is **required** (stable pseudonyms), the teacher directory lives in memory (no `teachers.json` salutations), downloads are not cached, `DOWNLOAD_DIR` and `*_FILE` variables are ignored.
-- Authentication exactly as with Docker: `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp`. Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
+- Authentication with `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp` (never in the URL). **Public discovery:** `initialize`, `tools/list` and `ping` are answered without the key, so a connector can be created before the key is entered; they return only server metadata and never trigger a WebUntis login. Every `tools/call` (and any other method, batches included) requires the key; anonymous `GET /mcp` → `401` with `WWW-Authenticate: Bearer`.
+- Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
 - Login, caches and pseudonym registry live per isolate and are rebuilt after a restart (one extra login).
 
 Instance data never goes into `wrangler.jsonc` – set everything as secrets (Node ≥ 22 for wrangler):

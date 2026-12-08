@@ -20,11 +20,14 @@ const ENV = {
   LOG_LEVEL: "error",
 };
 
-const post = (path: string, headers: Record<string, string> = {}) =>
+const rpc = (method: string, params: unknown = {}, id = 1) => ({ jsonrpc: "2.0", id, method, params });
+const INIT = rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } });
+
+const post = (path: string, headers: Record<string, string> = {}, body: unknown = rpc("tools/list")) =>
   new Request(`${BASE}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
 afterEach(() => resetWorkerState());
@@ -46,16 +49,45 @@ describe("Cloudflare Worker entry", () => {
     expect(res.status).toBe(200);
   });
 
-  test("bearer header: missing / wrong → 401 with WWW-Authenticate", async () => {
-    const missing = await worker.fetch(post("/mcp"), ENV);
+  test("public discovery: initialize and tools/list without key, no WebUntis request", async () => {
+    const realFetch = globalThis.fetch;
+    let upstream = 0;
+    globalThis.fetch = (async () => {
+      upstream++;
+      return new Response("", { status: 500 });
+    }) as unknown as typeof fetch;
+    try {
+      const init = await worker.fetch(post("/mcp", {}, INIT), ENV);
+      expect(init.status).toBe(200);
+      const list = await worker.fetch(post("/mcp"), ENV);
+      expect(list.status).toBe(200);
+      expect(((await list.json()) as { result: { tools: unknown[] } }).result.tools).toHaveLength(12);
+      expect(upstream).toBe(0);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  test("tools/call without / with wrong key → 401 with WWW-Authenticate", async () => {
+    const call = rpc("tools/call", { name: "untis_overview", arguments: {} });
+    const missing = await worker.fetch(post("/mcp", {}, call), ENV);
     expect(missing.status).toBe(401);
     expect(missing.headers.get("www-authenticate")).toContain("Bearer");
-    expect((await worker.fetch(post("/mcp", { Authorization: `Bearer ${"x".repeat(40)}` }), ENV)).status).toBe(401);
+    expect((await worker.fetch(post("/mcp", { Authorization: `Bearer ${"x".repeat(40)}` }, call), ENV)).status).toBe(401);
+  });
+
+  test("a batch with discovery + tools/call, unknown methods and invalid JSON need the key", async () => {
+    const batch = [rpc("tools/list"), rpc("tools/call", { name: "untis_overview", arguments: {} }, 2)];
+    expect((await worker.fetch(post("/mcp", {}, batch), ENV)).status).toBe(401);
+    expect((await worker.fetch(post("/mcp", {}, rpc("logging/setLevel", { level: "debug" })), ENV)).status).toBe(401);
+    expect((await worker.fetch(post("/mcp", {}, "{not json"), ENV)).status).toBe(401);
+    expect((await worker.fetch(post("/mcp", {}, []), ENV)).status).toBe(401);
   });
 
   test("key in the URL is never accepted", async () => {
-    expect((await worker.fetch(post(`/mcp/${KEY}`), ENV)).status).toBe(404);
-    expect((await worker.fetch(post(`/mcp?key=${KEY}`), ENV)).status).toBe(401);
+    const call = rpc("tools/call", { name: "untis_overview", arguments: {} });
+    expect((await worker.fetch(post(`/mcp/${KEY}`, {}, call), ENV)).status).toBe(404);
+    expect((await worker.fetch(post(`/mcp?key=${KEY}`, {}, call), ENV)).status).toBe(401);
   });
 
   test("anonymous GET /mcp → 401 (not 405)", async () => {
@@ -84,5 +116,10 @@ describe("runtime-neutral HTTP handler", () => {
     const res = await c.callTool({ name: "untis_list_homework", arguments: {} });
     expect(res.isError).toBeFalsy();
     await c.close();
+  });
+
+  test("public discovery is off by default (Bun/Docker behaviour unchanged)", async () => {
+    const handle = createHttpHandler(await readyContext(), { apiKey: KEY, createServer });
+    expect((await handle(post("/mcp"))).status).toBe(401);
   });
 });
