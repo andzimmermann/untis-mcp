@@ -91,6 +91,41 @@ cp .env.example .env              # set UNTIS_QR_URL (or the single values)
 claude mcp add untis -- bun run /path/to/untis-mcp/src/server.ts
 ```
 
+### 2c. Cloudflare Workers (HTTP, no own server)
+
+`src/worker.ts` runs the same server as a Cloudflare Worker (stateless Streamable HTTP). Differences to Docker:
+
+- Nothing is written to disk: `REDACTION_SECRET` is **required** (stable pseudonyms), the teacher directory lives in memory (no `teachers.json` salutations), downloads are not cached, `DOWNLOAD_DIR` and `*_FILE` variables are ignored.
+- Authentication with `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp` (never in the URL). **Public discovery:** `initialize`, `tools/list` and `ping` are answered without the key, so a connector can be created before the key is entered; they return only server metadata and never trigger a WebUntis login. Every `tools/call` (and any other method, batches included) requires the key; anonymous `GET /mcp` → `401` with `WWW-Authenticate: Bearer`.
+- Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
+- Login, caches and pseudonym registry live per isolate and are rebuilt after a restart (one extra login).
+
+Instance data never goes into `wrangler.jsonc` – set everything as secrets (Node ≥ 22 for wrangler):
+
+```bash
+bun install
+export CLOUDFLARE_ACCOUNT_ID=<account id>
+# EITHER the QR link (also works for SSO accounts) …
+npx wrangler secret put UNTIS_QR_URL
+# … OR a native WebUntis login
+npx wrangler secret put UNTIS_BASE_URL     # e.g. https://yourschool.webuntis.com
+npx wrangler secret put UNTIS_SCHOOL
+npx wrangler secret put UNTIS_USERNAME
+npx wrangler secret put UNTIS_PASSWORD
+# always
+openssl rand -hex 32 | npx wrangler secret put MCP_API_KEY
+openssl rand -hex 32 | npx wrangler secret put REDACTION_SECRET
+bun run worker:deploy
+```
+
+`wrangler secret put` on a Worker that does not exist yet creates it. Check with `GET /healthz` (`{"status":"ok"}`; `503 misconfigured` → see the Workers log). Connect the MCP client with URL `https://untis-mcp.<subdomain>.workers.dev/mcp` and the bearer token, e.g. Claude Code:
+
+```bash
+claude mcp add --transport http untis https://untis-mcp.<subdomain>.workers.dev/mcp --header "Authorization: Bearer <MCP_API_KEY>"
+```
+
+Local test in workerd: put dummy values into `.dev.vars` (gitignored) and run `bun run worker:dev`.
+
 ## Configuration
 
 See [`.env.example`](.env.example) and spec section 3. Most important:

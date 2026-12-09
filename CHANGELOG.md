@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Cloudflare Workers entry point (`src/worker.ts`, `wrangler.jsonc`, `bun run worker:dev|worker:build|worker:deploy`): stateless Streamable HTTP with bearer API key and public discovery (`initialize`/`tools/list` without key, every tool call with key), configuration from Worker secrets, nothing persisted (`REDACTION_SECRET` required), invocation logs off.
+
+### Changed
+
+- HTTP request handling is a runtime-neutral `createHttpHandler()` with opt-in `publicDiscovery` (off for Bun/Docker) (used by `Bun.serve` and the Worker); request bodies over 1 MiB are rejected via `Content-Length` as well.
+- `Bun.sleep` replaced by a runtime-neutral `sleep`; `fetch` is bound to `globalThis` (Workers reject unbound calls); logging falls back to `console.error` without `process.stderr`.
+
 ## [0.1.0] - 2026-11-18
 
 First release.

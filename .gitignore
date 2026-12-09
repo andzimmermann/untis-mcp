@@ -9,3 +9,6 @@ secrets/
 .data/
 downloads/
 .claude/
+.dev.vars
+.wrangler/
+dist-worker/

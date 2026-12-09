@@ -30,6 +30,12 @@ export const INSTRUCTIONS = `Read-only access to the WebUntis account of a stude
 - Privacy: the student appears as "Ich"/"Me", teachers by last name and abbreviation (never first names), all other people as pseudonyms ("Schüler:in-7F3A", "Person-7F3A"). Emails, phone numbers and WebUntis links are removed. Do not try to reconstruct redacted data.
 - Dates are in the school's time zone. The server cannot change anything (no excuses, no replies, no read confirmations).`;
 
+function requireSecret(secret: string | undefined): string {
+  if (!secret) throw new Error("REDACTION_SECRET is required when nothing is persisted (stable pseudonyms)");
+  registerSecret(secret);
+  return secret;
+}
+
 export function createServer(ctx: AppContext): McpServer {
   const server = new McpServer({ name: "untis-mcp", version: pkg.version }, { instructions: INSTRUCTIONS });
   registerOverviewTools(server, ctx);
@@ -40,23 +46,31 @@ export function createServer(ctx: AppContext): McpServer {
   return server;
 }
 
-export function createApp(cfg: Config) {
+export type AppOptions = {
+  /**
+   * false = keep nothing on disk (Cloudflare Workers): REDACTION_SECRET must be configured,
+   * the teacher directory lives in memory and downloaded files are not cached.
+   */
+  persist?: boolean;
+};
+
+export function createApp(cfg: Config, { persist = true }: AppOptions = {}) {
   registerSecret(cfg.apiKey);
   const limiter = new Limiter(cfg.maxConcurrency, cfg.minRequestIntervalMs);
   const session = new UntisSession({ baseUrl: cfg.baseUrl, school: cfg.school, username: cfg.username, login: cfg.login, limiter });
   const untis = new Untis(session, cfg.cacheTtlS * 1000);
   const people = new PersonRegistry({
-    secret: loadOrCreateSecret(cfg.dataDir, cfg.redactionSecret),
+    secret: persist ? loadOrCreateSecret(cfg.dataDir, cfg.redactionSecret) : requireSecret(cfg.redactionSecret),
     scope: `${cfg.baseUrl}|${cfg.school}`,
     labels: getLabels(cfg.redactionLanguage),
     redactTeachers: cfg.redactTeachers,
     keepAbbreviations: cfg.keepTeacherAbbreviations,
-    directory: new TeacherDirectory(join(cfg.dataDir, "teachers.json")),
+    directory: new TeacherDirectory(persist ? join(cfg.dataDir, "teachers.json") : null),
     keepWords: new Set(cfg.redactionKeepWords),
   });
   const files = new FileService((p, max) => untis.download(p, max), {
     maxBytes: cfg.maxFileMb * 1_048_576,
-    cache: new FileCache(join(cfg.dataDir, "files")),
+    cache: persist ? new FileCache(join(cfg.dataDir, "files")) : undefined,
   });
   const ctx = createContext({ cfg, untis, redactor: new Redactor(people), files });
   return { ctx, session, server: createServer(ctx) };
