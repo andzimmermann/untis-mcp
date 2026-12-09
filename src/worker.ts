@@ -20,6 +20,8 @@ type WorkerEnv = Record<string, unknown>;
 
 let state: { handle: (req: Request) => Promise<Response> } | undefined;
 let configError: string | undefined;
+/** Names of the variables with problems (never values) – shown by /healthz for diagnosis without log access. */
+let configProblems: string[] = [];
 
 function init(env: WorkerEnv) {
   if (state || configError) return;
@@ -38,6 +40,16 @@ function init(env: WorkerEnv) {
     if (!cfg.redactionSecret) throw new ConfigError(["REDACTION_SECRET is required on Cloudflare Workers"]);
   } catch (e) {
     configError = e instanceof ConfigError ? e.message : "Could not load the configuration.";
+    configProblems =
+      e instanceof ConfigError
+        ? [
+            ...new Set(
+              e.issues.flatMap(
+                (i) => i.match(/\b(?:UNTIS|MCP|REDACTION|REDACT|KEEP|ABSENCE|TIMEZONE|MAX|CACHE|MIN|LOG)_?[A-Z_]*\b/g) ?? [],
+              ),
+            ),
+          ]
+        : [];
     log.error("Configuration invalid", { error: configError });
     return;
   }
@@ -58,7 +70,7 @@ export default {
     if (!state) {
       // Config errors only go to the Workers log; the response reveals nothing.
       const path = new URL(req.url).pathname;
-      if (path === "/healthz") return Response.json({ status: "misconfigured" }, { status: 503 });
+      if (path === "/healthz") return Response.json({ status: "misconfigured", check: configProblems }, { status: 503 });
       return Response.json({ jsonrpc: "2.0", error: { code: -32000, message: "Server not configured" }, id: null }, { status: 503 });
     }
     return state.handle(req);
@@ -69,4 +81,5 @@ export default {
 export function resetWorkerState() {
   state = undefined;
   configError = undefined;
+  configProblems = [];
 }

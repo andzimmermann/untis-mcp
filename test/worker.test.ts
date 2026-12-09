@@ -44,6 +44,14 @@ describe("Cloudflare Worker entry", () => {
     expect((await worker.fetch(post("/mcp", { Authorization: `Bearer ${KEY}` }), env)).status).toBe(503);
   });
 
+  test("/healthz names the variables to check, never their values", async () => {
+    const res = await worker.fetch(new Request(`${BASE}/healthz`), { ...ENV, MCP_API_KEY: "short-secret-value" });
+    expect(res.status).toBe(503);
+    const body = await res.json();
+    expect(body).toEqual({ status: "misconfigured", check: ["MCP_API_KEY"] });
+    expect(JSON.stringify(body)).not.toContain("short-secret-value");
+  });
+
   test("/healthz without auth", async () => {
     const res = await worker.fetch(new Request(`${BASE}/healthz`), ENV);
     expect(res.status).toBe(200);
