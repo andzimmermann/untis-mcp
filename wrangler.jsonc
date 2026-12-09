@@ -8,6 +8,9 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  // Keep variables set in the dashboard on every deploy (Workers Builds runs `wrangler deploy`).
+  // Instance data belongs in secrets anyway – those are never touched by a deploy.
+  "keep_vars": true,
   // Only our own (scrubbed) log lines are kept; no per-request invocation logs.
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "vars": {

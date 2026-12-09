@@ -100,7 +100,7 @@ claude mcp add untis -- bun run /path/to/untis-mcp/src/server.ts
 - Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
 - Login, caches and pseudonym registry live per isolate and are rebuilt after a restart (one extra login).
 
-Instance data never goes into `wrangler.jsonc` – set everything as secrets (Node ≥ 22 for wrangler):
+Instance data never goes into `wrangler.jsonc` – set everything as **secrets** (type "Secret" in the dashboard; plain variables survive deploys only thanks to `keep_vars`) (Node ≥ 22 for wrangler):
 
 ```bash
 bun install
