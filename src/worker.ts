@@ -1,9 +1,13 @@
 /**
  * Cloudflare Workers entry point (Streamable HTTP, stateless).
  *
- * - POST /mcp with `Authorization: Bearer <MCP_API_KEY>` (header only – the key never goes into the URL).
- *   Discovery (initialize, tools/list) works without the key so the connector can be set up first;
- *   every tool call requires it. Discovery never triggers a WebUntis login.
+ * - POST /mcp, authentication chosen by MCP_AUTH:
+ *   · bearer (default): `Authorization: Bearer <MCP_API_KEY>` (header only – the key never goes into the URL).
+ *     Discovery (initialize, tools/list) works without the key so the connector can be set up first;
+ *     every tool call requires it. Discovery never triggers a WebUntis login.
+ *   · cloudflare_access: OAuth via Cloudflare Access Managed OAuth in front of the Worker. Every request,
+ *     discovery included, needs a verified `Cf-Access-Jwt-Assertion` of a person in MCP_READERS
+ *     (see docs/oauth-cloudflare-access.md).
  * - GET /healthz – no auth, no details.
  *
  * Configuration comes from Worker vars/secrets with the same names as the environment variables
@@ -45,7 +49,7 @@ function init(env: WorkerEnv) {
         ? [
             ...new Set(
               e.issues.flatMap(
-                (i) => i.match(/\b(?:UNTIS|MCP|REDACTION|REDACT|KEEP|ABSENCE|TIMEZONE|MAX|CACHE|MIN|LOG)_?[A-Z_]*\b/g) ?? [],
+                (i) => i.match(/\b(?:UNTIS|MCP|ACCESS|REDACTION|REDACT|KEEP|ABSENCE|TIMEZONE|MAX|CACHE|MIN|LOG)_?[A-Z_]*\b/g) ?? [],
               ),
             ),
           ]
@@ -56,10 +60,9 @@ function init(env: WorkerEnv) {
   setLogLevel(cfg.logLevel);
   const { ctx } = createApp(cfg, { persist: false });
   const handle = createHttpHandler(ctx, {
-    apiKey: cfg.apiKey!, // enforced by loadConfig for http
+    ...(cfg.access ? { access: cfg.access } : { apiKey: cfg.apiKey!, publicDiscovery: true }), // enforced by loadConfig for http
     allowedOrigins: cfg.allowedOrigins,
     createServer,
-    publicDiscovery: true,
   });
   state = { handle };
 }

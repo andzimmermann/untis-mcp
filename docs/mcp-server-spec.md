@@ -94,7 +94,11 @@ All values come from environment variables. Secrets also have a `*_FILE` variant
 | `MCP_TRANSPORT` | | `stdio` (Docker image: `http`) | `stdio` or `http` |
 | `MCP_HOST` | | `127.0.0.1` (Docker image: `0.0.0.0`) | HTTP bind address |
 | `MCP_PORT` | | `3000` | HTTP port |
-| `MCP_API_KEY` / `_FILE` | ✅ with `http` | – | bearer key for clients (≥ 32 characters) |
+| `MCP_AUTH` | | `bearer` | `bearer` or `cloudflare_access` (OAuth via Cloudflare Access Managed OAuth, see `oauth-cloudflare-access.md`) |
+| `MCP_API_KEY` / `_FILE` | ✅ with `http` + `bearer` | – | bearer key for clients (≥ 32 characters); ignored with `cloudflare_access` |
+| `ACCESS_TEAM_DOMAIN` | ✅ with `cloudflare_access` | – | `https://<team>.cloudflareaccess.com` (JWT issuer, key source) |
+| `ACCESS_AUD` | ✅ with `cloudflare_access` | – | Application Audience tag of the Access application |
+| `MCP_READERS` | ✅ with `cloudflare_access` | – | allowlist: exact addresses or whole `@domains` |
 | `MCP_ALLOWED_ORIGINS` | | empty | allowed browser origins (DNS-rebinding protection) |
 | `REDACTION_LANGUAGE` | | `de` | labels and placeholders: `de` or `en` |
 | `REDACTION_SECRET` / `_FILE` | | auto | HMAC secret for pseudonyms (≥ 16 characters); generated once into `DATA_DIR/secret` if missing |
@@ -301,7 +305,7 @@ Pipeline (as in itslearning-mcp):
 
 As in itslearning-mcp:
 - **`stdio`** (default): `bun src/server.ts` or `docker run -i`.
-- **`http`**: Streamable HTTP at `POST /mcp`, stateless (JSON responses, no SSE; `GET`/`DELETE` → 405). The server creates a fresh `McpServer` per request on the shared context. `Authorization: Bearer <MCP_API_KEY>` with constant-time comparison, `GET /healthz` without auth, origin check, 1 MB body limit, no TLS in the container.
+- **`http`**: Streamable HTTP at `POST /mcp`, stateless (JSON responses, no SSE; `GET`/`DELETE` → 405). The server creates a fresh `McpServer` per request on the shared context. Authentication per `MCP_AUTH`: `Authorization: Bearer <MCP_API_KEY>` with constant-time comparison, or (`cloudflare_access`) a `Cf-Access-Jwt-Assertion` verified by the server (RS256 against the team's keys, issuer, audience, expiry, user e-mail/subject) plus the `MCP_READERS` allowlist – no public discovery, the client's `Authorization` header is ignored. `GET /healthz` without auth, origin check, 1 MB body limit, no TLS in the container.
 
 ### 8.2 Docker
 

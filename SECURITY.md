@@ -34,5 +34,6 @@ Not in scope: weaknesses of WebUntis itself (report those to Untis), and the doc
 ## Hardening recommendations
 
 - Keep the HTTP port bound to localhost, or put a TLS reverse proxy in front; use a long random `MCP_API_KEY`.
+- For connectors used by several people prefer `MCP_AUTH=cloudflare_access` (per-person sign-in and revocation in Access, no shared key). Never add a Bypass policy to that Access application, and list in `MCP_READERS` only people who may see the student's data.
 - Store the QR code link as a Docker secret or in a `.env` file that is never committed. Treat it like a password: if it leaks, create a new QR code in WebUntis (this invalidates the old key).
 - Keep `DATA_DIR` private – it contains the pseudonym secret and the file cache.

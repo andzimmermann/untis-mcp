@@ -20,7 +20,7 @@ Developed against a real student account. **Never commit anything identifying an
 
 | Path | Content |
 |---|---|
-| `src/auth/` | `totp.ts` (RFC 6238), `session.ts` (login via app secret `getUserData2017` or password, cookie jar, JWT from `api/token/new`, single-flight re-login, retries; rejected secret/password = fatal) |
+| `src/auth/` | `totp.ts` (RFC 6238), `session.ts` (login via app secret `getUserData2017` or password, cookie jar, JWT from `api/token/new`, single-flight re-login, retries; rejected secret/password = fatal); `access.ts` (Cloudflare Access JWT verification + e-mail allowlist for `MCP_AUTH=cloudflare_access`) |
 | `src/api/` | `endpoints.ts` (all endpoints, TTL cache), `types.ts` (raw shapes), limiter, cache |
 | `src/masterdata.ts` | id → subject/room/class/teacher, time grid, holidays, school years |
 | `src/context.ts` | `ensureReady()`: login, own student id, master data, teachers + **all students** (`getStudents`) into the name dictionary |

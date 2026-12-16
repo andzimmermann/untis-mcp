@@ -96,7 +96,8 @@ claude mcp add untis -- bun run /path/to/untis-mcp/src/server.ts
 `src/worker.ts` runs the same server as a Cloudflare Worker (stateless Streamable HTTP). Differences to Docker:
 
 - Nothing is written to disk: `REDACTION_SECRET` is **required** (stable pseudonyms), the teacher directory lives in memory (no `teachers.json` salutations), downloads are not cached, `DOWNLOAD_DIR` and `*_FILE` variables are ignored.
-- Authentication with `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp` (never in the URL). **Public discovery:** `initialize`, `tools/list` and `ping` are answered without the key, so a connector can be created before the key is entered; they return only server metadata and never trigger a WebUntis login. Every `tools/call` (and any other method, batches included) requires the key; anonymous `GET /mcp` → `401` with `WWW-Authenticate: Bearer`.
+- **OAuth (recommended for Claude/ChatGPT connectors):** `MCP_AUTH=cloudflare_access` puts Cloudflare Access Managed OAuth in front of the Worker; each person signs in with your identity provider, the Worker verifies the Access JWT itself and checks the `MCP_READERS` allowlist. No shared key, no public discovery. Setup: [`docs/oauth-cloudflare-access.md`](docs/oauth-cloudflare-access.md).
+- **Bearer (default):** `Authorization: Bearer <MCP_API_KEY>` on `POST /mcp` (never in the URL). **Public discovery:** `initialize`, `tools/list` and `ping` are answered without the key, so a connector can be created before the key is entered; they return only server metadata and never trigger a WebUntis login. Every `tools/call` (and any other method, batches included) requires the key; anonymous `GET /mcp` → `401` with `WWW-Authenticate: Bearer`.
 - Invocation logs are disabled in `wrangler.jsonc`; only the server's own scrubbed log lines are kept.
 - Login, caches and pseudonym registry live per isolate and are rebuilt after a restart (one extra login).
 
@@ -113,8 +114,9 @@ npx wrangler secret put UNTIS_SCHOOL
 npx wrangler secret put UNTIS_USERNAME
 npx wrangler secret put UNTIS_PASSWORD
 # always
-openssl rand -hex 32 | npx wrangler secret put MCP_API_KEY
 openssl rand -hex 32 | npx wrangler secret put REDACTION_SECRET
+# bearer mode only (not needed with MCP_AUTH=cloudflare_access)
+openssl rand -hex 32 | npx wrangler secret put MCP_API_KEY
 bun run worker:deploy
 ```
 
@@ -135,7 +137,9 @@ See [`.env.example`](.env.example) and spec section 3. Most important:
 | `UNTIS_QR_URL` (`_FILE`) | – | QR code link (sets server, school, user, secret) |
 | `UNTIS_BASE_URL`, `UNTIS_SCHOOL`, `UNTIS_USERNAME` + `UNTIS_APP_SECRET` or `UNTIS_PASSWORD` | – | alternative to the QR link |
 | `MCP_TRANSPORT` | `stdio` (Docker: `http`) | `stdio` or `http` |
-| `MCP_API_KEY` (`_FILE`) | – | required for `http`, ≥ 32 characters |
+| `MCP_AUTH` | `bearer` | `bearer` or `cloudflare_access` (OAuth via Cloudflare Access, see [docs](docs/oauth-cloudflare-access.md)) |
+| `MCP_API_KEY` (`_FILE`) | – | required for `http` in bearer mode, ≥ 32 characters |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `MCP_READERS` | – | required with `MCP_AUTH=cloudflare_access` |
 | `REDACTION_LANGUAGE` | `de` | `de` / `en` |
 | `REDACT_TEACHERS` | `false` | pseudonymise teachers too |
 | `ABSENCE_TEXTS` | `redact` | `drop` → never return absence reasons/texts |

@@ -1,20 +1,29 @@
 /**
  * Streamable HTTP transport (spec 8.1): runtime-neutral handler (Bun.serve, Cloudflare Workers) + the SDK's web-standard transport.
  *
- * - POST /mcp  – MCP (stateless, JSON responses); Authorization: Bearer <MCP_API_KEY> required
+ * - POST /mcp  – MCP (stateless, JSON responses); authentication either
+ *     · bearer: Authorization: Bearer <MCP_API_KEY>, or
+ *     · Cloudflare Access (Managed OAuth): a valid Cf-Access-Jwt-Assertion for an allowlisted person
+ *       (the client's Authorization header then belongs to Access and is ignored)
  * - GET  /healthz – no auth, no details
  * A fresh McpServer per request on top of the shared AppContext (login, caches and person registry persist).
  */
 import { timingSafeEqual } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { AccessError, type AccessSettings, authenticateAccess } from "./auth/access";
 import type { AppContext } from "./context";
 import { log } from "./log";
 
 export type HttpOptions = {
   host: string;
   port: number;
-  apiKey: string;
+  /** Bearer mode: the shared API key. Exactly one of `apiKey` / `access` is set. */
+  apiKey?: string;
+  /** Cloudflare Access mode: every request (discovery included) needs a verified Access JWT. */
+  access?: AccessSettings;
+  /** Test hook: fetch used for the Access signing keys. */
+  accessFetch?: (input: string, init?: RequestInit) => Promise<Response>;
   /** Allowed browser origins (empty = requests with an Origin header are rejected → DNS rebinding protection). */
   allowedOrigins?: string[];
   createServer: (ctx: AppContext) => McpServer;
@@ -22,7 +31,8 @@ export type HttpOptions = {
 
 const MAX_BODY_BYTES = 1_048_576;
 
-function keyMatches(header: string | null, apiKey: string): boolean {
+function keyMatches(header: string | null, apiKey: string | undefined): boolean {
+  if (!apiKey) return false;
   const m = header?.match(/^Bearer\s+(.+)$/i);
   if (!m) return false;
   const given = Buffer.from(m[1]!.trim());
@@ -75,10 +85,11 @@ function isDiscoveryOnly(body: string): boolean {
  * `ctx` may be a function so that the context can be created lazily (Workers: once per isolate).
  */
 export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: HttpHandlerOptions) {
+  if (!opts.apiKey === !opts.access) throw new Error("createHttpHandler: set exactly one of apiKey / access");
   const allowed = new Set(opts.allowedOrigins ?? []);
   const getCtx = typeof ctx === "function" ? ctx : () => ctx;
 
-  return async function handle(request: Request): Promise<Response> {
+  async function handle(request: Request): Promise<Response> {
     let req = request;
     const url = new URL(req.url);
     const t0 = Date.now();
@@ -94,6 +105,29 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
       log.warn("http: origin rejected");
       return rpcError(403, "Origin not allowed");
     }
+    if (opts.access) {
+      // Access answers unauthenticated requests itself (OAuth challenge); a request without a JWT
+      // never came through Access → 401 without hints. No public discovery in this mode.
+      const jwt = req.headers.get("cf-access-jwt-assertion");
+      if (!jwt) {
+        log.warn("http: Access JWT missing");
+        return rpcError(401, "Unauthorized");
+      }
+      try {
+        await authenticateAccess(jwt, opts.access, opts.accessFetch);
+      } catch (e) {
+        const code = e instanceof AccessError ? e.code : "ACCESS_JWT_INVALID";
+        log.warn("http: Access authentication failed", { code }); // never the identity
+        if (code === "ACCESS_USER_NOT_ALLOWED") return rpcError(403, "Forbidden");
+        if (code === "ACCESS_KEYS_UNAVAILABLE") return rpcError(503, "Authentication temporarily unavailable");
+        return rpcError(401, "Unauthorized");
+      }
+      if (req.method !== "POST") return rpcError(405, "Method not allowed", { Allow: "POST" });
+      const length = Number(req.headers.get("content-length") ?? 0);
+      if (length > MAX_BODY_BYTES) return rpcError(413, "Request too large");
+      return serve(req, t0);
+    }
+
     const unauthorized = () => {
       log.warn("http: invalid or missing API key");
       return rpcError(401, "Unauthorized", { "WWW-Authenticate": 'Bearer realm="untis-mcp"' });
@@ -113,6 +147,10 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
       req = new Request(req.url, { method: "POST", headers: req.headers, body });
     }
 
+    return serve(req, t0);
+  }
+
+  async function serve(req: Request, t0: number): Promise<Response> {
     const mcp = opts.createServer(getCtx());
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
@@ -129,7 +167,9 @@ export function createHttpHandler(ctx: AppContext | (() => AppContext), opts: Ht
         mcp.close().catch(() => {});
       });
     }
-  };
+  }
+
+  return handle;
 }
 
 export function startHttpServer(ctx: AppContext, opts: HttpOptions) {

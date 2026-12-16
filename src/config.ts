@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { type AccessSettings, ALLOWLIST_ENTRY_RE, AUD_RE, TEAM_DOMAIN_RE } from "./auth/access";
 import { LANGUAGES, type Language } from "./redaction/labels";
 
 export type Login = { kind: "secret"; secret: string } | { kind: "password"; password: string };
@@ -13,7 +14,10 @@ export type Config = {
   host: string;
   port: number;
   allowedOrigins: string[];
+  /** bearer: `Authorization: Bearer <MCP_API_KEY>`; cloudflare_access: Cloudflare Access Managed OAuth in front. */
+  auth: "bearer" | "cloudflare_access";
   apiKey?: string;
+  access?: AccessSettings;
   redactionLanguage: Language;
   redactionSecret?: string;
   redactionKeepWords: string[];
@@ -108,6 +112,10 @@ const schema = z.object({
   MCP_PORT: intIn(1, 65535).default(3000),
   MCP_ALLOWED_ORIGINS: z.string().default(""),
   MCP_API_KEY: z.string().min(32, "MCP_API_KEY must be at least 32 characters long").optional(),
+  MCP_AUTH: z.enum(["bearer", "cloudflare_access"], { error: "MCP_AUTH must be bearer or cloudflare_access" }).default("bearer"),
+  ACCESS_TEAM_DOMAIN: z.string().optional(),
+  ACCESS_AUD: z.string().optional(),
+  MCP_READERS: z.string().default(""),
   REDACTION_LANGUAGE: z
     .enum(LANGUAGES as [Language, ...Language[]], { error: `REDACTION_LANGUAGE must be one of ${LANGUAGES.join(", ")}` })
     .default("de"),
@@ -174,7 +182,24 @@ export function loadConfig(env: Env = process.env, readFile: ReadFile = (p) => r
   if (login?.kind === "secret" && !BASE32_RE.test(login.secret.replace(/[\s-]/g, ""))) {
     issues.push("The app secret is not valid Base32 (letters A–Z and digits 2–7)");
   }
-  if (c.MCP_TRANSPORT === "http" && !c.MCP_API_KEY) issues.push("MCP_API_KEY is required when MCP_TRANSPORT=http");
+  let access: AccessSettings | undefined;
+  if (c.MCP_AUTH === "cloudflare_access") {
+    if (c.MCP_TRANSPORT !== "http") issues.push("MCP_AUTH=cloudflare_access requires MCP_TRANSPORT=http");
+    const teamDomain = c.ACCESS_TEAM_DOMAIN?.replace(/\/+$/, "").toLowerCase();
+    const audience = c.ACCESS_AUD?.toLowerCase();
+    const users = list(c.MCP_READERS).map((u) => u.toLowerCase());
+    if (!teamDomain) issues.push("ACCESS_TEAM_DOMAIN is required when MCP_AUTH=cloudflare_access");
+    else if (!TEAM_DOMAIN_RE.test(teamDomain)) issues.push("ACCESS_TEAM_DOMAIN must look like https://<team>.cloudflareaccess.com");
+    if (!audience) issues.push("ACCESS_AUD is required when MCP_AUTH=cloudflare_access");
+    else if (!AUD_RE.test(audience)) issues.push("ACCESS_AUD must be the 64-character Application Audience (AUD) tag");
+    if (!users.length) issues.push("MCP_READERS is required when MCP_AUTH=cloudflare_access (addresses or @domains)");
+    else if (users.some((u) => !ALLOWLIST_ENTRY_RE.test(u))) {
+      issues.push("MCP_READERS entries must be addresses (user@example.com) or whole domains (@example.com), no wildcards");
+    }
+    if (teamDomain && audience) access = { teamDomain, audience, users };
+  } else if (c.MCP_TRANSPORT === "http" && !c.MCP_API_KEY) {
+    issues.push("MCP_API_KEY is required when MCP_TRANSPORT=http");
+  }
   try {
     new Intl.DateTimeFormat("en", { timeZone: c.TIMEZONE });
   } catch {
@@ -191,7 +216,10 @@ export function loadConfig(env: Env = process.env, readFile: ReadFile = (p) => r
     host: c.MCP_HOST,
     port: c.MCP_PORT,
     allowedOrigins: list(c.MCP_ALLOWED_ORIGINS),
-    apiKey: c.MCP_API_KEY,
+    auth: c.MCP_AUTH,
+    // The bearer key is never accepted in Access mode, so it is not kept either.
+    apiKey: c.MCP_AUTH === "bearer" ? c.MCP_API_KEY : undefined,
+    access,
     redactionLanguage: c.REDACTION_LANGUAGE,
     redactionSecret: c.REDACTION_SECRET,
     redactionKeepWords: list(c.REDACTION_KEEP_WORDS).map((w) => w.toLowerCase()),

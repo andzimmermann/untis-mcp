@@ -30,7 +30,7 @@ async function main() {
     const http = startHttpServer(ctx, {
       host: cfg.host,
       port: cfg.port,
-      apiKey: cfg.apiKey!, // enforced by loadConfig for http
+      ...(cfg.access ? { access: cfg.access } : { apiKey: cfg.apiKey! }), // enforced by loadConfig for http
       allowedOrigins: cfg.allowedOrigins,
       createServer,
     });

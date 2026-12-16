@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Cloudflare Workers entry point (`src/worker.ts`, `wrangler.jsonc`, `bun run worker:dev|worker:build|worker:deploy`): stateless Streamable HTTP with bearer API key and public discovery (`initialize`/`tools/list` without key, every tool call with key), configuration from Worker secrets, nothing persisted (`REDACTION_SECRET` required), invocation logs off.
 
+- OAuth via Cloudflare Access Managed OAuth (`MCP_AUTH=cloudflare_access`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `MCP_READERS`): the server verifies the `Cf-Access-Jwt-Assertion` itself (RS256, issuer, audience, expiry, user e-mail/subject; service tokens refused) and checks an e-mail/domain allowlist; no public discovery and no bearer key in this mode. Works for the Worker and the Bun server. See `docs/oauth-cloudflare-access.md`.
+
 ### Changed
 
 - HTTP request handling is a runtime-neutral `createHttpHandler()` with opt-in `publicDiscovery` (off for Bun/Docker) (used by `Bun.serve` and the Worker); request bodies over 1 MiB are rejected via `Content-Length` as well.
